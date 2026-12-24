@@ -264,8 +264,16 @@ public sealed class TypingWorker : IDisposable
         {
             // Otherwise the watchdog already sent this key as typed: the late answer is thrown away.
             if (epoch != _epoch) return;
-            bool accepted = plan.Events.Length == 0 || _host.Send(plan.Events);
-            if (plan.ReachesApp) Gate.SentOn(key.Vk);
+            var swapped = plan.Swap is { } swap ? _host.Swap(swap) : SwapResult.Refused;
+            var events = swapped switch
+            {
+                SwapResult.Done => plan.AfterSwap,
+                SwapResult.Unanswered => [],
+                _ => plan.Events,
+            };
+            bool accepted = events.Length == 0 || _host.Send(events);
+            if (plan.ReachesApp && swapped != SwapResult.Unanswered) Gate.SentOn(key.Vk);
+            if (swapped == SwapResult.Unanswered) TryForget(core);
             core.Sent(accepted);
             _hasCurrent = false;
             Gate.Finished();

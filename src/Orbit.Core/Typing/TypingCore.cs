@@ -34,7 +34,7 @@ public enum TypingPause
 /// The focused window shows a caret, or is a kind that never does (Chromium), so a box that can't be read
 /// may still be one. False: nothing to type into unless a read says so. A game's window is this.
 /// </param>
-public sealed record TypingPlace(TypingPause Pause, bool UsKeys, bool CheckEveryEdit, bool AllowTerminals = false, bool MayTakeText = true);
+public sealed record TypingPlace(TypingPause Pause, bool UsKeys, bool CheckEveryEdit, bool AllowTerminals = false, bool MayTakeText = true, bool SwapsText = false);
 
 /// <summary>Everything about Windows the typing logic needs, so it can be tested without any of it.</summary>
 public interface ITypingHost
@@ -56,6 +56,8 @@ public interface ITypingHost
 
     /// <summary>All were accepted.</summary>
     bool Send(INPUT[] events);
+
+    SwapResult Swap(TextSwap swap);
 
     /// <summary>Shift is down in Windows' view.</summary>
     bool ShiftDown { get; }
@@ -187,14 +189,18 @@ public sealed class TypingCore(ITypingEngine engine, ITypingHost host, TypingGat
         var output = _session.Press(new EngineKey((int)key.Vk, key.Scan, key.Extended, key.Shift, key.Ctrl, key.Alt, key.Win, key.CapsLock));
         var edits = output.Edits;
 
-        if (edits.Count > 0 && (host.ShortcutDown || !Confirm(before, ref edits)))
+        bool wordSeen = false;
+        if (edits.Count > 0 && (host.ShortcutDown || !Confirm(before, ref edits, out wordSeen)))
         {
             // Not safe to edit: the key still has to get somewhere.
             Forget();
-            return KeyPlan.Down(key);
+            return key.Vk == HotkeyMatcher.VkHangul ? KeyPlan.Nothing : KeyPlan.Down(key);
         }
         var events = edits.Count > 0 ? KeyOutput.Build(edits, host.ShiftDown, key.CapsLock, _place.UsKeys) : [];
-        return output.SendKey ? KeyPlan.Then(events, key) : new KeyPlan(events, false);
+        var plan = output.SendKey ? KeyPlan.Then(events, key) : new KeyPlan(events, false);
+        return wordSeen && _place.SwapsText
+            ? plan with { Swap = TextSwap.From(_focusWindow, before, edits), AfterSwap = output.SendKey ? [KeyOutput.Raw(key)] : [] }
+            : plan;
     }
 
     /// <summary>The worker's report on the plan's events.</summary>
@@ -214,10 +220,11 @@ public sealed class TypingCore(ITypingEngine engine, ITypingHost host, TypingGat
     /// of Hangul, and can only cost one character. Where accessibility reports late only a selection
     /// is looked for: comparing there refuses every edit, as the last keys sent aren't reported yet.
     /// </summary>
-    private bool Confirm(string before, ref IReadOnlyList<FieldEdit> edits)
+    private bool Confirm(string before, ref IReadOnlyList<FieldEdit> edits, out bool wordSeen)
     {
+        wordSeen = false;
         int deletes = edits.Sum(e => e.Deletes);
-        if (deletes == 0 || (deletes == 1 && !_place.CheckEveryEdit)) return true;
+        if (deletes == 0 || (deletes == 1 && !_place.CheckEveryEdit && !_place.SwapsText)) return true;
 
         var field = host.ReadField(before.Length + 2);
         if (_place.CheckEveryEdit)
@@ -235,6 +242,7 @@ public sealed class TypingCore(ITypingEngine engine, ITypingHost host, TypingGat
                 return false;
             }
         }
+        wordSeen = field is { BeforeCaret: not null, HasSelection: false };
         TakeSelection(field, ref edits);
         return true;
     }
@@ -272,6 +280,10 @@ public sealed class TypingCore(ITypingEngine engine, ITypingHost host, TypingGat
 public readonly record struct KeyPlan(INPUT[] Events, bool ReachesApp)
 {
     public static KeyPlan Nothing => new([], false);
+
+    public TextSwap? Swap { get; init; }
+
+    public INPUT[] AfterSwap { get; init; } = [];
 
     public static KeyPlan Down(KeyEvent key) => new([KeyOutput.Raw(key)], true);
 

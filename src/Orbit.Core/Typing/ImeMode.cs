@@ -108,11 +108,6 @@ public sealed class ImeMode
         if (!ime.IsNull && Ask(ime, GetConversionMode, 0) == _modeHeld) Ask(ime, SetConversionMode, _modeBefore);
     }
 
-    private static unsafe nuint? Ask(HWND ime, nuint command, nuint value)
-    {
-        nuint result = 0;
-        var answered = PInvoke.SendMessageTimeout(ime, WmImeControl, command, (nint)value,
-            SEND_MESSAGE_TIMEOUT_FLAGS.SMTO_ABORTIFHUNG, LimitMs, &result);
-        return answered.Value != 0 ? result : null;
-    }
+    private static nuint? Ask(HWND ime, nuint command, nuint value) =>
+        NativeWindow.Ask(ime, WmImeControl, command, (nint)value, LimitMs);
 }

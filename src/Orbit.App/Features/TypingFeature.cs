@@ -140,9 +140,10 @@ internal sealed class TypingFeature : IFeature
             var front = PInvoke.GetForegroundWindow();
             uint id = ProcessOf(front);
             string process = Processes.FileName(id);
-            string className = ClassName(front);
+            string className = NativeWindow.ClassName(front);
             LastProcess = process;
-            var language = ImeMode.Language(ImeMode.FocusWindow(out bool caret));
+            var focus = ImeMode.FocusWindow(out bool caret);
+            var language = ImeMode.Language(focus);
             // Letters go as keys only where no IME can catch them. On the Korean layout they go as Unicode:
             // Chrome's IME stays in Hangul mode through WM_IME_CONTROL and composes them (seen 2026-11-06).
             bool usKeys = language == LanguageUsEnglish;
@@ -159,7 +160,7 @@ internal sealed class TypingFeature : IFeature
             else if (!prefs.Get<bool>(Pref.TypingInTerminals) && Processes.Terminals.Contains(process)) pause = TypingPause.Terminal;
             else pause = TypingPause.None;
             bool mayTakeText = caret || chromium || own;
-            return new TypingPlace(pause, usKeys, chromium, prefs.Get<bool>(Pref.TypingInTerminals), mayTakeText);
+            return new TypingPlace(pause, usKeys, chromium, prefs.Get<bool>(Pref.TypingInTerminals), mayTakeText, RichEditBox.Is(focus));
         }
 
         public FieldSnapshot? ReadField(int length)
@@ -175,6 +176,8 @@ internal sealed class TypingFeature : IFeature
 
         public bool Send(INPUT[] events) => KeyOutput.Send(events);
 
+        public SwapResult Swap(TextSwap swap) => RichEditBox.Replace(swap);
+
         public void Wait(int milliseconds) => Thread.Sleep(milliseconds);
 
         private static unsafe uint ProcessOf(HWND window)
@@ -183,12 +186,6 @@ internal sealed class TypingFeature : IFeature
             uint process = 0;
             PInvoke.GetWindowThreadProcessId(window, &process);
             return process;
-        }
-
-        private static string ClassName(HWND window)
-        {
-            Span<char> name = stackalloc char[64];
-            return new string(name[..PInvoke.GetClassName(window, name)]);
         }
     }
 }

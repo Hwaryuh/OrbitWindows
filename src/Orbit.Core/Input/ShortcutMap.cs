@@ -11,7 +11,7 @@ public enum ShortcutProblem { None, NeedsModifier, InputKey, Reserved }
 /// <summary>What may be a shortcut, and who else is known to use a key (docs/plan/04-shortcuts.md).</summary>
 public static class ShortcutRules
 {
-    private const uint VkHangul = 0x15, VkHanja = 0x19, VkEscape = 0x1B, VkTab = 0x09, VkDelete = 0x2E, VkF4 = 0x73, VkL = 0x4C, VkPrintScreen = 0x2C;
+    private const uint VkHanja = 0x19, VkEscape = 0x1B, VkTab = 0x09, VkDelete = 0x2E, VkF4 = 0x73, VkL = 0x4C, VkPrintScreen = 0x2C;
     private const uint VkLeft = 0x25, VkUp = 0x26, VkDown = 0x28, VkBacktick = 0xC0;
 
     private const Modifiers Ctrl = Modifiers.Ctrl, Alt = Modifiers.Alt, Shift = Modifiers.Shift, Win = Modifiers.Win;
@@ -19,7 +19,7 @@ public static class ShortcutRules
     /// <summary>Ctrl, Alt or Win is required: Shift alone or a bare key would take typing away.</summary>
     public static ShortcutProblem Check(Hotkey hotkey)
     {
-        if (hotkey.Key is VkHangul or VkHanja) return ShortcutProblem.InputKey;
+        if (hotkey.Key is HotkeyMatcher.VkHangul or VkHanja) return ShortcutProblem.InputKey;
         if ((hotkey.Modifiers & (Ctrl | Alt | Win)) == 0) return ShortcutProblem.NeedsModifier;
         if (hotkey.Key == VkEscape) return ShortcutProblem.Reserved;
         if (hotkey.Key == VkTab && hotkey.Modifiers.HasFlag(Alt)) return ShortcutProblem.Reserved;

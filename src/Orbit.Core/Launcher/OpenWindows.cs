@@ -68,9 +68,7 @@ public static class OpenWindows
         process = pid;
         if (pid == own) return false;
         // The desktop itself.
-        Span<char> name = stackalloc char[32];
-        int length = PInvoke.GetClassName(window, name);
-        return !name[..length].SequenceEqual("Progman");
+        return NativeWindow.ClassName(window) != "Progman";
     }
 
     private static unsafe PixelRect Bounds(HWND window)

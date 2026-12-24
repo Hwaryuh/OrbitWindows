@@ -21,8 +21,6 @@ public enum GateAction
 /// </summary>
 public sealed class TypingGate
 {
-    private const uint VkHangul = 0x15;
-
     // Per key, since its last up. Once any down of a press has reached the app its up must too, or the
     // key stays down there, whatever later repeats do: so Reached is never overwritten by Taken.
     private const int Unseen = 0, Taken = 1, Reached = 2;
@@ -69,7 +67,7 @@ public sealed class TypingGate
         if (IsShortcutModifier(vk)) return HasWord ? GateAction.Queue : GateAction.Pass;
         if (IsShift(vk)) return GateAction.Pass;
         if (shortcutHeld) return GateAction.Pass;
-        if (vk == VkHangul || Types(vk)) return GateAction.Queue;
+        if (vk == HotkeyMatcher.VkHangul || Types(vk)) return GateAction.Queue;
         return HasWord ? GateAction.Queue : GateAction.Pass;
     }
 

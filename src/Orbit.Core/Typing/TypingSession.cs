@@ -11,7 +11,7 @@ public sealed record TypingOutput(IReadOnlyList<FieldEdit> Edits, bool SendKey);
 /// </summary>
 public sealed class TypingSession(ITypingEngine engine)
 {
-    private const int VkBack = 0x08, VkTab = 0x09, VkReturn = 0x0D, VkHangul = 0x15, VkEscape = 0x1B;
+    private const int VkBack = 0x08, VkTab = 0x09, VkReturn = 0x0D, VkEscape = 0x1B;
 
     private readonly FieldShadow _shadow = new();
 
@@ -44,7 +44,7 @@ public sealed class TypingSession(ITypingEngine engine)
         }
 
         // 한/영 is the engine's switch key. It never goes on: the Microsoft IME's mode is held by Orbit.
-        if (key.Vk == VkHangul) return new TypingOutput(edits, false);
+        if (vk == HotkeyMatcher.VkHangul) return new TypingOutput(edits, false);
 
         bool sendKey = reply.Replay || !reply.Handled;
         // The key reaches the app, which may do anything with it: the box is no longer known.
@@ -69,6 +69,6 @@ public sealed class TypingSession(ITypingEngine engine)
         uint vk = (uint)key.Vk;
         if (vk is HotkeyMatcher.VkControl or HotkeyMatcher.VkLControl or HotkeyMatcher.VkRControl) return true;
         if (key.Ctrl || key.Alt || key.Win) return false;
-        return key.Vk is VkBack or VkTab or VkReturn or VkEscape or VkHangul || TypingGate.Types(vk);
+        return key.Vk is VkBack or VkTab or VkReturn or VkEscape || vk == HotkeyMatcher.VkHangul || TypingGate.Types(vk);
     }
 }

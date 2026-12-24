@@ -41,6 +41,15 @@ internal sealed class FakeTypingHost : ITypingHost
         return Accepts;
     }
 
+    public SwapResult SwapReply { get; set; } = SwapResult.Done;
+    public List<TextSwap> Swaps { get; } = [];
+
+    public SwapResult Swap(TextSwap swap)
+    {
+        if (SwapReply != SwapResult.Refused) lock (Sent) Swaps.Add(swap);
+        return SwapReply;
+    }
+
     public void Wait(int milliseconds)
     {
     }
@@ -401,6 +410,69 @@ public sealed class TypingCoreTests
         Assert.Equal(reads + 1, host.Reads);
     }
 
+    private static FakeTypingHost SwappingHost() => new() { PlaceResult = new TypingPlace(TypingPause.None, true, false, SwapsText: true) };
+
+    private static FieldSnapshot Box(string text) => new(false, true, text, false, [1]);
+
+    [Theory]
+    [InlineData("ㅎ", "하", "ㅎ", "하")]
+    [InlineData("잔나비", "wksskql", "잔나비", "wksskql")]
+    [InlineData("안녕", "안뇽", "녕", "뇽")]
+    public void WhereTextIsSwappedAWordChangesInOneStep(string word, string next, string removed, string text)
+    {
+        var host = SwappingHost();
+        var (core, _, _) = Make(new Engine(Marks(word, 0, 0), Marks(next, 0, word.Length)), host);
+        Assert.Null(core.Plan(Key()).Swap);
+        host.Fields.Enqueue(Box("앞 " + word));
+        var plan = core.Plan(Key(0x15));
+        Assert.Equal(new TextSwap(1, removed, text), plan.Swap);
+        Assert.Empty(plan.AfterSwap);
+        Assert.NotEmpty(plan.Events);
+    }
+
+    [Fact]
+    public void AnUnreadBoxIsNotSwapped()
+    {
+        var host = SwappingHost();
+        var (core, _, _) = Make(new Engine(Marks("ㅎ", 0, 0), Marks("하", 0, 1)), host);
+        core.Plan(Key());
+        host.Fields.Enqueue(null);
+        var plan = core.Plan(Key(0x4B));
+        Assert.Null(plan.Swap);
+        Assert.NotEmpty(plan.Events);
+    }
+
+    [Fact]
+    public void OtherAppsAreNotSwapped()
+    {
+        var host = new FakeTypingHost();
+        var (core, _, _) = Make(new Engine(Marks("가나", 0, 0), Marks("hi", 0, 2)), host);
+        core.Plan(Key());
+        host.Fields.Enqueue(Box("가나"));
+        Assert.Null(core.Plan(Key(0x42)).Swap);
+    }
+
+    [Fact]
+    public void TheHangulKeyStaysFromTheAppWhenTheBoxDoesNotMatch()
+    {
+        var host = SwappingHost();
+        var (core, _, _) = Make(new Engine(Marks("가나", 0, 0), Marks("rksk", 0, 2)), host);
+        core.Plan(Key());
+        host.Fields.Enqueue(Box("다른 글"));
+        host.Fields.Enqueue(Box("다른 글"));
+        var plan = core.Plan(Key(0x15));
+        Assert.Empty(plan.Events);
+        Assert.False(plan.ReachesApp);
+    }
+
+    [Fact]
+    public void SeveralEditsBecomeOneSwap()
+    {
+        Assert.Equal(new TextSwap(1, "나", "다마"), TextSwap.From(1, "가나", [new FieldEdit(1, "라"), new FieldEdit(1, "다마")]));
+        Assert.Equal(new TextSwap(1, "😀", ""), TextSwap.From(1, "가😀", [new FieldEdit(1, "")]));
+        Assert.Null(TextSwap.From(1, "가", [new FieldEdit(2, "")]));
+    }
+
     [Fact]
     public void ASelectionTakesOneMoreBackspace()
     {
@@ -580,6 +652,45 @@ public sealed class TypingWorkerTests
         lock (host.Sent) return [.. host.Sent.SelectMany(e => e).Where(i => i.Anonymous.ki.wVk != 0).Select(i => (ushort)i.Anonymous.ki.wVk)];
     }
 
+    private sealed class ToggleEngine : ITypingEngine
+    {
+        private string _word = "";
+
+        public EngineReply Key(EngineKey key, EngineContext context)
+        {
+            int length = _word.Length;
+            _word = _word == "잔나비" ? "wksskql" : "잔나비";
+            return new EngineReply(true, [new EngineEdit(EngineEdit.Mark, _word, [context.Selection[0] - length, length])], false);
+        }
+
+        public void LetGo() => _word = "";
+    }
+
+    [Theory]
+    [InlineData(SwapResult.Done, 1, true)]
+    [InlineData(SwapResult.Refused, 2, true)]
+    [InlineData(SwapResult.Unanswered, 1, false)]
+    public void KeystrokesStandInOnlyForARefusedSwap(SwapResult reply, int sends, bool keepsWord)
+    {
+        var host = new FakeTypingHost
+        {
+            PlaceResult = new TypingPlace(TypingPause.None, true, false, SwapsText: true),
+            DefaultField = new FieldSnapshot(false, true, "잔나비", false, [1]),
+            SwapReply = reply,
+        };
+        using var worker = Started(new ToggleEngine(), host);
+        worker.KeyArrived(0x41, 0x1E, false, true, false);
+        WaitFor(() => !worker.Gate.Busy);
+        worker.KeyArrived(0x15, 0x72, false, true, false);
+        WaitFor(() => !worker.Gate.Busy);
+        lock (host.Sent)
+        {
+            Assert.Equal(sends, host.Sent.Count);
+            Assert.Equal(reply == SwapResult.Refused ? [] : [new TextSwap(1, "잔나비", "wksskql")], host.Swaps);
+        }
+        Assert.Equal(keepsWord, worker.Gate.HasWord);
+    }
+
     [Fact]
     public void AWordGoesThroughTheQueue()
     {
@@ -751,6 +862,8 @@ public sealed class TypingWorkerTests
         public FieldSnapshot? ReadField(int length) => Inner.ReadField(length);
         public bool HoldIme() => true;
         public void ReleaseIme() { }
+        public SwapResult Swap(TextSwap swap) => Inner.Swap(swap);
+
         public bool Send(INPUT[] events) => Inner.Send(events);
         public void Wait(int milliseconds) { }
     }
