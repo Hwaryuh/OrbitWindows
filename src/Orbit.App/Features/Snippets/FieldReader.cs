@@ -90,6 +90,7 @@ internal static class FieldReader
             if (!element.TryGetCurrentPattern(TextPattern.Pattern, out var pattern))
             {
                 var kind = element.GetCurrentPropertyValue(AutomationElement.ControlTypeProperty);
+                if (kind == ControlType.Document && value is null && IsInChromium(element)) return null;
                 return new FieldView(null, false, false, id, kind == ControlType.Edit || kind == ControlType.Document, className);
             }
             var selection = ((TextPattern)pattern).GetSelection();
@@ -107,4 +108,7 @@ internal static class FieldReader
             return null;
         }
     }
+
+    private static bool IsInChromium(AutomationElement element) =>
+        TreeWalker.RawViewWalker.GetParent(element) is { } parent && NativeWindow.IsChromium(parent.Current.ClassName);
 }

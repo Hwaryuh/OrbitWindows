@@ -147,7 +147,7 @@ internal sealed class TypingFeature : IFeature
             // Letters go as keys only where no IME can catch them. On the Korean layout they go as Unicode:
             // Chrome's IME stays in Hangul mode through WM_IME_CONTROL and composes them (seen 2026-11-06).
             bool usKeys = language == LanguageUsEnglish;
-            bool chromium = className.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal);
+            bool chromium = NativeWindow.IsChromium(className);
             var prefs = services.Preferences;
             TypingPause pause;
             // Orbit's own windows take typing too, the launcher above all, and the box decides as anywhere.

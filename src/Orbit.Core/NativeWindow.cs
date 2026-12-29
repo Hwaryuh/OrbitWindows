@@ -12,6 +12,8 @@ public static class NativeWindow
         return new string(name[..PInvoke.GetClassName(window, name)]);
     }
 
+    public static bool IsChromium(string className) => className.StartsWith("Chrome_WidgetWin_", StringComparison.Ordinal);
+
     public static unsafe nuint? Ask(HWND window, uint message, nuint first, nint second, uint limitMs)
     {
         nuint result = 0;
